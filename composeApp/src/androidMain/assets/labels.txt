@@ -1,0 +1,10 @@
+Not Recyclable
+Food waste
+Glass
+Textile
+Metal
+Wooden
+Leather
+Plastic
+Ceramic
+Paper

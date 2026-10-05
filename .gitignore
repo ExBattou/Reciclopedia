@@ -1,0 +1,50 @@
+# Gradle
+.gradle/
+build/
+*/build/
+**/build/
+
+# Local configuration file (SDK paths, etc)
+local.properties
+
+# Android Studio / IntelliJ IDEA
+*.iml
+.idea/
+.idea/caches/
+.idea/libraries/
+.idea/modules.xml
+.idea/workspace.xml
+.idea/navEditor.xml
+.idea/assetWizardSettings.xml
+*.iws
+
+# Kotlin
+.kotlin/
+.konan/
+
+# OS specific files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Android artifacts
+*.apk
+*.aar
+*.aab
+*.dex
+*.class
+*.hprof
+.cxx/
+captures/
+
+# Xcode / CocoaPods
+iosApp/iosApp.xcodeproj/project.xcworkspace/
+iosApp/iosApp.xcodeproj/xcuserdata/
+iosApp/iosApp.xcworkspace/
+Pods/
+DerivedData/
+.build/
