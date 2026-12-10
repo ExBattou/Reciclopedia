@@ -1,5 +1,6 @@
 package ar.edu.uade.reciclopedia.feature.detector.presentation
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -10,11 +11,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ar.edu.uade.reciclopedia.core.model.DetectionResult
 import ar.edu.uade.reciclopedia.core.settings.DetectorSettingsRepository
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -24,6 +34,7 @@ fun ScanScreen(
     onNavigateToSettings: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val config by settingsRepository.configFlow.collectAsState()
     var captureTrigger by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     Scaffold(
@@ -59,6 +70,11 @@ fun ScanScreen(
                 }
             )
 
+            val detections = uiState.detections
+            if (config.showDebugBoundingBoxes && detections.isNotEmpty()) {
+                DetectionOverlay(detections, Modifier.matchParentSize())
+            }
+
             // Marco visual de enfoque superpuesto sobre la cámara
             Box(
                 modifier = Modifier
@@ -72,7 +88,7 @@ fun ScanScreen(
                         .fillMaxHeight(0.65f)
                         .border(
                             width = 2.dp,
-                            color = Color.White.copy(alpha = 0.8f),
+                            color = Color.White.copy(alpha = 0.42f),
                             shape = RoundedCornerShape(20.dp)
                         ),
                     contentAlignment = Alignment.TopCenter
@@ -157,6 +173,49 @@ fun ScanScreen(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DetectionOverlay(detections: List<DetectionResult>, modifier: Modifier) {
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        color = Color.White,
+        fontSize = 13.sp
+    )
+
+    Canvas(modifier) {
+        val labelInset = 4.dp.toPx()
+        val labelPadding = Offset(5.dp.toPx(), 2.dp.toPx())
+        val labelCornerRadius = CornerRadius(5.dp.toPx())
+
+        for (detection in detections) {
+            val box = detection.boundingBox
+            val topLeft = Offset(box.xMin * size.width, box.yMin * size.height)
+            drawRect(
+                color = Color(0xFF66BB6A),
+                topLeft = topLeft,
+                size = Size(box.width * size.width, box.height * size.height),
+                style = Stroke(width = 2.dp.toPx())
+            )
+
+            val confidence = (detection.confidence * 100).roundToInt()
+            val label = textMeasurer.measure(
+                text = "${detection.label} · $confidence%",
+                style = labelStyle
+            )
+            val labelTopLeft = topLeft + Offset(labelInset, labelInset)
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.8f),
+                topLeft = labelTopLeft,
+                size = Size(
+                    label.size.width + 2 * labelPadding.x,
+                    label.size.height + 2 * labelPadding.y
+                ),
+                cornerRadius = labelCornerRadius
+            )
+            drawText(textLayoutResult = label, topLeft = labelTopLeft + labelPadding)
         }
     }
 }
