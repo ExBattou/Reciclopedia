@@ -23,12 +23,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Run core unit tests
-        run: >-
-          ./gradlew
-          :core:model:testDebugUnitTest
-          :core:ml:testDebugUnitTest
-          :core:settings:testDebugUnitTest
+      - name: Run core:model unit tests
+        run: ./gradlew :core:model:testDebugUnitTest
+
+      - name: Run core:ml unit tests
+        run: ./gradlew :core:ml:testDebugUnitTest
+
+      - name: Run core:settings unit tests
+        run: ./gradlew :core:settings:testDebugUnitTest
 
       - name: Build Android debug APK
         run: ./gradlew :composeApp:assembleDebug
