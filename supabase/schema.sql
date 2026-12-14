@@ -18,18 +18,19 @@ create table if not exists public.faculties (
 comment on table public.faculties is
     'Facultades de UADE que compiten en el ranking de reciclaje.';
 
--- ⚠️  Los CÓDIGOS salen del ticket CLD-02 y son correctos.
---     Los NOMBRES marcados con (?) no los pude verificar en fuentes oficiales:
---     confirmarlos con el docente antes de dar la tarea por cerrada.
+-- Nombres confirmados con el equipo el 14/12/2026.
+-- El "do update" mantiene el catalogo sincronizado: si manana cambia un
+-- nombre, se edita aca y al reejecutar el archivo se actualiza, en vez de
+-- quedar ignorado como pasaba con "do nothing".
 insert into public.faculties (code, name) values
     ('FACE', 'Facultad de Ciencias Económicas'),
+    ('FADI', 'Facultad de Diseño'),
+    ('FAEN', 'Facultad de Entretenimiento, Hospitalidad y Medios'),
     ('FAIN', 'Facultad de Ingeniería y Ciencias Exactas'),
-    ('FADI', 'Facultad de Arquitectura y Diseño'),          -- (?) confirmar
-    ('FARU', 'Facultad de Arquitectura y Urbanismo'),       -- (?) confirmar
-    ('FAJU', 'Facultad de Ciencias Jurídicas y Sociales'),
-    ('FAEN', 'Facultad de Estudios en Negocios'),           -- (?) confirmar
-    ('FASA', 'Facultad de Ciencias de la Salud')            -- (?) confirmar
-on conflict (code) do nothing;
+    ('FAJU', 'Facultad de Ciencias Jurídicas y de la Comunicación'),
+    ('FARU', 'Facultad de Arquitectura y Urbanismo'),
+    ('FASA', 'Facultad de Ciencias de la Salud')
+on conflict (code) do update set name = excluded.name;
 
 
 -- -----------------------------------------------------------------------------
