@@ -176,3 +176,23 @@ create policy scan_images_insert
 
 -- Sin política de SELECT: las imágenes no se listan ni se descargan con la
 -- publishable key. Para leerlas hay que generar signed URLs desde el backend.
+
+
+-- -----------------------------------------------------------------------------
+-- 6. Permisos a nivel de rol (GRANT)
+--    Ojo: RLS y GRANT son capas distintas y hacen falta las dos.
+--      - GRANT decide si el rol puede tocar la tabla.
+--      - La politica RLS decide que filas ve dentro de ella.
+--    Sin estos grants, PostgREST responde 401 / 42501 aunque las politicas
+--    esten perfectas. Supabase los agrega solo nada mas si el proyecto tiene
+--    activado "Grant API access to new tables automatically"; dejarlos escritos
+--    aca hace que el esquema funcione igual en cualquier proyecto.
+-- -----------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+
+grant select on public.faculties             to anon, authenticated;
+grant select on public.v_faculty_leaderboard to anon, authenticated;
+grant select on public.v_campus_impact       to anon, authenticated;
+
+-- Append-only tambien a nivel de privilegios: ni update ni delete.
+grant select, insert on public.waste_scans   to anon, authenticated;
