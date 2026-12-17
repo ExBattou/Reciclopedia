@@ -7,7 +7,9 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -29,18 +31,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import ar.edu.uade.reciclopedia.core.ml.PlatformImageBuffer
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import ar.edu.uade.reciclopedia.core.model.DetectionResult
 
 @Composable
 actual fun CameraViewfinder(
     modifier: Modifier,
     onCaptureActionReady: (capture: () -> Unit) -> Unit,
     onImageCaptured: (PlatformImageBuffer, ImageBitmap) -> Unit,
-    onPreviewFrame: (suspend (PlatformImageBuffer) -> Unit)?
+    onPreviewFrame: (suspend (PlatformImageBuffer) -> List<DetectionResult>)?,
+    onPreviewDetections: (List<DetectionResult>) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -100,8 +103,13 @@ actual fun CameraViewfinder(
         var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
 
         val capturePhoto by rememberUpdatedState(onImageCaptured)
-        val analyzeFrame by rememberUpdatedState(onPreviewFrame)
+        val reportDetections by rememberUpdatedState(onPreviewDetections)
         val previewView = previewViewRef
+        val analysis = remember {
+            ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+        }
 
         LaunchedEffect(previewView) {
             previewView?.let { view ->
@@ -120,41 +128,50 @@ actual fun CameraViewfinder(
             }
         }
 
-        LaunchedEffect(previewView, onPreviewFrame != null, lifecycleOwner) {
-            val view = previewView ?: return@LaunchedEffect
-            if (onPreviewFrame == null) return@LaunchedEffect
+        LaunchedEffect(analysis, onPreviewFrame != null, lifecycleOwner) {
+            val detect = onPreviewFrame ?: return@LaunchedEffect
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    val analyze = analyzeFrame ?: break
-                    if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) {
-                        view.bitmap?.let { analyze(PlatformImageBuffer(it)) }
-                    }
-                    delay(250)
+                analyzeLivePreview(analysis, ContextCompat.getMainExecutor(context), detect) {
+                    reportDetections(it)
                 }
             }
         }
 
-        DisposableEffect(previewView, lifecycleOwner) {
+        DisposableEffect(previewView, analysis, lifecycleOwner) {
             var provider: ProcessCameraProvider? = null
             var disposed = false
             val preview = Preview.Builder().build()
             if (previewView != null) {
                 val future = ProcessCameraProvider.getInstance(context)
                 future.addListener({
-                    if (!disposed) {
+                    previewView.doOnLayout {
+                        if (disposed) return@doOnLayout
                         try {
-                            provider = future.get()
+                            val cameraProvider = future.get()
+                            provider = cameraProvider
                             preview.setSurfaceProvider(previewView.surfaceProvider)
-                            provider?.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                            val viewPort = checkNotNull(previewView.viewPort)
+                            val group = UseCaseGroup.Builder()
+                                .setViewPort(viewPort)
+                                .addUseCase(preview)
+                                .addUseCase(analysis)
+                                .build()
+                            cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, group)
                         } catch (error: Exception) {
-                            Log.e("Reciclopedia", "No se pudo iniciar la cámara", error)
+                            Log.w("Reciclopedia", "No se pudo iniciar el análisis del visor", error)
+                            provider?.let { cameraProvider ->
+                                cameraProvider.unbind(preview, analysis)
+                                runCatching {
+                                    cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                                }.onFailure { Log.e("Reciclopedia", "No se pudo iniciar la cámara", it) }
+                            }
                         }
                     }
                 }, ContextCompat.getMainExecutor(context))
             }
             onDispose {
                 disposed = true
-                provider?.unbind(preview)
+                provider?.unbind(preview, analysis)
             }
         }
 

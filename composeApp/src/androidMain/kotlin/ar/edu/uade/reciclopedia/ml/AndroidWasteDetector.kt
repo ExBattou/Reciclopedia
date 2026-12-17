@@ -24,6 +24,9 @@ class AndroidWasteDetector(
 
     private var interpreter: Interpreter? = null
     private val labels = mutableListOf<String>()
+    private val pixels = IntArray(inputSize * inputSize)
+    private var modelInput: ByteBuffer? = null
+    private var modelOutput: Array<Array<FloatArray>>? = null
     private var closed = false
 
     @Volatile
@@ -101,19 +104,20 @@ class AndroidWasteDetector(
             // Redimensionar al tamaño del tensor de entrada (480x480)
             val scaledBitmap = Bitmap.createScaledBitmap(originalBitmap, inputSize, inputSize, true)
 
-            // Asignar ByteBuffer para INT8 / Float
             val inputTensor = tflite.getInputTensor(0)
             val isQuantized = inputTensor.dataType() == org.tensorflow.lite.DataType.UINT8 ||
                     inputTensor.dataType() == org.tensorflow.lite.DataType.INT8
 
             val bytesPerChannel = if (isQuantized) 1 else 4
-            val buffer = ByteBuffer.allocateDirect(1 * inputSize * inputSize * 3 * bytesPerChannel).apply {
-                order(ByteOrder.nativeOrder())
-                rewind()
+            val buffer = modelInput ?: ByteBuffer.allocateDirect(pixels.size * 3 * bytesPerChannel)
+                .order(ByteOrder.nativeOrder())
+                .also { modelInput = it }
+            buffer.clear()
+            try {
+                scaledBitmap.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
+            } finally {
+                if (scaledBitmap !== originalBitmap) scaledBitmap.recycle()
             }
-
-            val pixels = IntArray(inputSize * inputSize)
-            scaledBitmap.getPixels(pixels, 0, inputSize, 0, 0, inputSize, inputSize)
 
             var pixelIndex = 0
             for (i in 0 until inputSize) {
@@ -135,21 +139,20 @@ class AndroidWasteDetector(
                 }
             }
 
-            if (scaledBitmap != originalBitmap) {
-                scaledBitmap.recycle()
-            }
+            buffer.rewind()
 
             // Output Shape de YOLO (ej: [1, 14, 4725] o [1, 300, 6])
             val outputTensor = tflite.getOutputTensor(0)
             val outputShape = outputTensor.shape()
+            val outputArray = modelOutput ?: Array(1) { Array(outputShape[1]) { FloatArray(outputShape[2]) } }
+                .also { modelOutput = it }
+            tflite.run(buffer, outputArray)
 
             val detections = mutableListOf<DetectionResult>()
 
             if (outputShape.size == 3 && outputShape[2] == 6) {
                 // Formato NMS integrado [1, num_boxes, 6]
                 val numBoxes = outputShape[1]
-                val outputArray = Array(1) { Array(numBoxes) { FloatArray(6) } }
-                tflite.run(buffer, outputArray)
 
                 for (i in 0 until numBoxes) {
                     val score = outputArray[0][i][4]
@@ -175,8 +178,6 @@ class AndroidWasteDetector(
                 // Formato genérico de salida YOLO [1, channels, anchors]
                 val channels = outputShape[1]
                 val anchors = outputShape[2]
-                val outputArray = Array(1) { Array(channels) { FloatArray(anchors) } }
-                tflite.run(buffer, outputArray)
 
                 // Extraer detecciones con mayor confianza
                 for (a in 0 until anchors step 4) {
@@ -221,6 +222,8 @@ class AndroidWasteDetector(
         closed = true
         interpreter?.close()
         interpreter = null
+        modelInput = null
+        modelOutput = null
         isInitialized = false
     }
 }

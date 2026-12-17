@@ -76,7 +76,8 @@ fun ScanScreen(
                     captureTrigger = action
                 },
                 onImageCaptured = viewModel::processFrame,
-                onPreviewFrame = if (analyzingPreview) viewModel::analyzePreview else null
+                onPreviewFrame = if (analyzingPreview) viewModel::analyzePreview else null,
+                onPreviewDetections = viewModel::showPreviewDetections
             )
 
             uiState.photo?.let { photo ->
