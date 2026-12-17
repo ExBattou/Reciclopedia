@@ -1,5 +1,7 @@
 package ar.edu.uade.reciclopedia.feature.detector.presentation
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -10,11 +12,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ar.edu.uade.reciclopedia.core.model.DetectionResult
 import ar.edu.uade.reciclopedia.core.settings.DetectorSettingsRepository
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -24,14 +39,20 @@ fun ScanScreen(
     onNavigateToSettings: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val config by settingsRepository.configFlow.collectAsState()
     var captureTrigger by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val analyzingPreview = config.showDebugBoundingBoxes && uiState is ScanUiState.Idle
+    val detections = if (config.showDebugBoundingBoxes) uiState.detections else emptyList()
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Reciclopedia UADE", fontWeight = FontWeight.Bold) },
                 actions = {
-                    IconButton(onClick = onNavigateToSettings) {
+                    IconButton(onClick = {
+                        viewModel.reset()
+                        onNavigateToSettings()
+                    }) {
                         Text(text = "⚙️", fontSize = 20.sp)
                     }
                 },
@@ -54,10 +75,23 @@ fun ScanScreen(
                 onCaptureActionReady = { action ->
                     captureTrigger = action
                 },
-                onImageCaptured = { buffer ->
-                    viewModel.processFrame(buffer)
-                }
+                onImageCaptured = viewModel::processFrame,
+                onPreviewFrame = if (analyzingPreview) viewModel::analyzePreview else null,
+                onPreviewDetections = viewModel::showPreviewDetections
             )
+
+            uiState.photo?.let { photo ->
+                Image(
+                    bitmap = photo,
+                    contentDescription = "Foto del escaneo",
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.FillBounds
+                )
+            }
+
+            if (detections.isNotEmpty()) {
+                DetectionOverlay(detections, Modifier.matchParentSize().clipToBounds())
+            }
 
             // Marco visual de enfoque superpuesto sobre la cámara
             Box(
@@ -72,7 +106,7 @@ fun ScanScreen(
                         .fillMaxHeight(0.65f)
                         .border(
                             width = 2.dp,
-                            color = Color.White.copy(alpha = 0.8f),
+                            color = Color.White.copy(alpha = 0.42f),
                             shape = RoundedCornerShape(20.dp)
                         ),
                     contentAlignment = Alignment.TopCenter
@@ -100,6 +134,7 @@ fun ScanScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Button(
+                    enabled = uiState is ScanUiState.Idle && captureTrigger != null,
                     onClick = {
                         captureTrigger?.invoke()
                     },
@@ -140,6 +175,25 @@ fun ScanScreen(
             (uiState as? ScanUiState.Success)?.let { successState ->
                 ScanResultBottomSheet(
                     assessment = successState.assessment,
+                    photoPreview = {
+                        val photo = successState.photo
+                        Box(
+                            Modifier
+                                .height(200.dp)
+                                .aspectRatio(photo.width.toFloat() / photo.height)
+                                .clip(RoundedCornerShape(12.dp))
+                        ) {
+                            Image(
+                                bitmap = photo,
+                                contentDescription = "Foto capturada",
+                                modifier = Modifier.matchParentSize(),
+                                contentScale = ContentScale.FillBounds
+                            )
+                            if (detections.isNotEmpty()) {
+                                DetectionOverlay(detections, Modifier.matchParentSize())
+                            }
+                        }
+                    },
                     onDismiss = { viewModel.reset() }
                 )
             }
@@ -157,6 +211,56 @@ fun ScanScreen(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DetectionOverlay(detections: List<DetectionResult>, modifier: Modifier) {
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        color = Color.White,
+        fontSize = 13.sp
+    )
+
+    Canvas(modifier) {
+        val labelInset = 4.dp.toPx()
+        val labelPadding = Offset(5.dp.toPx(), 2.dp.toPx())
+        val labelCornerRadius = CornerRadius(5.dp.toPx())
+
+        for (detection in detections) {
+            val box = detection.boundingBox
+            val topLeft = Offset(box.xMin * size.width, box.yMin * size.height)
+            drawRect(
+                color = Color(0xFF66BB6A),
+                topLeft = topLeft,
+                size = Size(box.width * size.width, box.height * size.height),
+                style = Stroke(width = 2.dp.toPx())
+            )
+
+            val confidence = (detection.confidence * 100).roundToInt()
+            val label = textMeasurer.measure(
+                text = "${detection.label} · $confidence%",
+                style = labelStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = (size.width - 2 * labelPadding.x).toInt().coerceAtLeast(0))
+            )
+            val labelSize = Size(
+                label.size.width + 2 * labelPadding.x,
+                label.size.height + 2 * labelPadding.y
+            )
+            val labelTopLeft = Offset(
+                (topLeft.x + labelInset).coerceIn(0f, (size.width - labelSize.width).coerceAtLeast(0f)),
+                (topLeft.y + labelInset).coerceIn(0f, (size.height - labelSize.height).coerceAtLeast(0f))
+            )
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.8f),
+                topLeft = labelTopLeft,
+                size = labelSize,
+                cornerRadius = labelCornerRadius
+            )
+            drawText(textLayoutResult = label, topLeft = labelTopLeft + labelPadding)
         }
     }
 }
