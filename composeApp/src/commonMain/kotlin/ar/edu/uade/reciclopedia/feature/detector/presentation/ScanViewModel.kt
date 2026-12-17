@@ -1,9 +1,11 @@
 package ar.edu.uade.reciclopedia.feature.detector.presentation
 
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import ar.edu.uade.reciclopedia.core.ml.PlatformImageBuffer
 import ar.edu.uade.reciclopedia.feature.detector.HybridWasteOrchestrator
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,17 +15,35 @@ class ScanViewModel(
     private val orchestrator: HybridWasteOrchestrator
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
+    private val _uiState = MutableStateFlow<ScanUiState>(ScanUiState.Idle())
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
 
-    fun processFrame(buffer: PlatformImageBuffer) {
-        viewModelScope.launch {
+    suspend fun analyzePreview(buffer: PlatformImageBuffer) {
+        try {
+            if (_uiState.value !is ScanUiState.Idle) return
+            val detections = orchestrator.detectFrame(buffer).getOrDefault(emptyList())
+            if (_uiState.value is ScanUiState.Idle) {
+                _uiState.value = ScanUiState.Idle(detections)
+            }
+        } finally {
+            buffer.release()
+        }
+    }
+
+    fun processFrame(buffer: PlatformImageBuffer, photo: ImageBitmap) {
+        if (_uiState.value !is ScanUiState.Idle) {
+            buffer.release()
+            return
+        }
+        val processing = ScanUiState.Processing(photo)
+        _uiState.value = processing
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                _uiState.value = ScanUiState.Processing
                 val result = orchestrator.processScan(buffer)
+                if (_uiState.value !== processing) return@launch
                 result.fold(
-                    onSuccess = { assessment ->
-                        _uiState.value = ScanUiState.Success(assessment)
+                    onSuccess = { scan ->
+                        _uiState.value = ScanUiState.Success(scan.assessment, photo, scan.detections)
                     },
                     onFailure = { error ->
                         _uiState.value = ScanUiState.Error(error.message ?: "Fallo en la inferencia")
@@ -37,6 +57,6 @@ class ScanViewModel(
     }
 
     fun reset() {
-        _uiState.value = ScanUiState.Idle
+        _uiState.value = ScanUiState.Idle()
     }
 }

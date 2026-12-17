@@ -2,6 +2,8 @@ package ar.edu.uade.reciclopedia.feature.detector.presentation
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -18,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -25,13 +29,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import ar.edu.uade.reciclopedia.core.ml.PlatformImageBuffer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 @Composable
 actual fun CameraViewfinder(
     modifier: Modifier,
     onCaptureActionReady: (capture: () -> Unit) -> Unit,
-    onImageCaptured: (PlatformImageBuffer) -> Unit
+    onImageCaptured: (PlatformImageBuffer, ImageBitmap) -> Unit,
+    onPreviewFrame: (suspend (PlatformImageBuffer) -> Unit)?
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -90,15 +99,62 @@ actual fun CameraViewfinder(
     } else {
         var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
 
-        // Registrar la acción de captura usando el frame directo del PreviewView
-        LaunchedEffect(previewViewRef) {
-            previewViewRef?.let { view ->
+        val capturePhoto by rememberUpdatedState(onImageCaptured)
+        val analyzeFrame by rememberUpdatedState(onPreviewFrame)
+        val previewView = previewViewRef
+
+        LaunchedEffect(previewView) {
+            previewView?.let { view ->
                 onCaptureActionReady {
-                    val bitmap = view.bitmap
-                    if (bitmap != null) {
-                        onImageCaptured(PlatformImageBuffer(bitmap))
+                    if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                        view.bitmap?.let { photo ->
+                            val input = photo.copy(Bitmap.Config.ARGB_8888, false)
+                            if (input != null) {
+                                capturePhoto(PlatformImageBuffer(input), photo.asImageBitmap())
+                            } else {
+                                photo.recycle()
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        LaunchedEffect(previewView, onPreviewFrame != null, lifecycleOwner) {
+            val view = previewView ?: return@LaunchedEffect
+            if (onPreviewFrame == null) return@LaunchedEffect
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    val analyze = analyzeFrame ?: break
+                    if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                        view.bitmap?.let { analyze(PlatformImageBuffer(it)) }
+                    }
+                    delay(250)
+                }
+            }
+        }
+
+        DisposableEffect(previewView, lifecycleOwner) {
+            var provider: ProcessCameraProvider? = null
+            var disposed = false
+            val preview = Preview.Builder().build()
+            if (previewView != null) {
+                val future = ProcessCameraProvider.getInstance(context)
+                future.addListener({
+                    if (!disposed) {
+                        try {
+                            provider = future.get()
+                            preview.setSurfaceProvider(previewView.surfaceProvider)
+                            provider?.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                        } catch (error: Exception) {
+                            Log.e("Reciclopedia", "No se pudo iniciar la cámara", error)
+                        }
+                    }
+                }, ContextCompat.getMainExecutor(context))
+            }
+            onDispose {
+                disposed = true
+                provider?.unbind(preview)
             }
         }
 
@@ -107,27 +163,6 @@ actual fun CameraViewfinder(
                 PreviewView(ctx).apply {
                     scaleType = PreviewView.ScaleType.FILL_CENTER
                     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                    cameraProviderFuture.addListener({
-                        val cameraProvider = cameraProviderFuture.get()
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(surfaceProvider)
-                        }
-
-                        val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
-                        try {
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                cameraSelector,
-                                preview
-                            )
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }, ContextCompat.getMainExecutor(ctx))
-
                     previewViewRef = this
                 }
             },

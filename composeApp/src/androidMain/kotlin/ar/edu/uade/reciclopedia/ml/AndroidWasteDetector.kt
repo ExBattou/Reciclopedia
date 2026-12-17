@@ -10,11 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.tensorflow.lite.Interpreter
 import java.io.BufferedReader
-import java.io.FileInputStream
 import java.io.InputStreamReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.channels.FileChannel
 import java.util.UUID
 
 class AndroidWasteDetector(
@@ -26,12 +24,21 @@ class AndroidWasteDetector(
 
     private var interpreter: Interpreter? = null
     private val labels = mutableListOf<String>()
+    private var closed = false
 
+    @Volatile
     override var isInitialized: Boolean = false
         private set
 
     override suspend fun initialize(): Result<Unit> = withContext(Dispatchers.IO) {
+        initializeModel()
+    }
+
+    @Synchronized
+    private fun initializeModel(): Result<Unit> =
         runCatching {
+            check(!closed) { "El detector está cerrado." }
+            if (isInitialized) return@runCatching
             val assetList = context.assets.list("") ?: emptyArray()
 
             // 1. Cargar etiquetas
@@ -77,12 +84,16 @@ class AndroidWasteDetector(
         }.onFailure { error ->
             android.util.Log.e("Reciclopedia", "Fallo al inicializar TFLite: ${error.message}", error)
         }
-    }
 
     override suspend fun detect(imageBuffer: PlatformImageBuffer): Result<List<DetectionResult>> = withContext(Dispatchers.Default) {
+        detectFrame(imageBuffer)
+    }
+
+    @Synchronized
+    private fun detectFrame(imageBuffer: PlatformImageBuffer): Result<List<DetectionResult>> =
         runCatching {
             if (!isInitialized || interpreter == null) {
-                initialize().getOrThrow()
+                initializeModel().getOrThrow()
             }
             val tflite = interpreter ?: error("El motor TFLite no pudo inicializarse.")
             val originalBitmap = imageBuffer.bitmap
@@ -204,9 +215,10 @@ class AndroidWasteDetector(
 
             detections
         }
-    }
 
+    @Synchronized
     override fun close() {
+        closed = true
         interpreter?.close()
         interpreter = null
         isInitialized = false
