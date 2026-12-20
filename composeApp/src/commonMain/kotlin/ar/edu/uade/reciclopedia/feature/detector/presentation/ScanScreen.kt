@@ -1,5 +1,7 @@
 package ar.edu.uade.reciclopedia.feature.detector.presentation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,15 +72,18 @@ fun ScanScreen(
                 .padding(paddingValues)
         ) {
             // Visor de Cámara Real (CameraX en Android)
-            CameraViewfinder(
-                modifier = Modifier.fillMaxSize(),
-                onCaptureActionReady = { action ->
-                    captureTrigger = action
-                },
-                onImageCaptured = viewModel::processFrame,
-                onPreviewFrame = if (analyzingPreview) viewModel::analyzePreview else null,
-                onPreviewDetections = viewModel::showPreviewDetections
-            )
+            Box(Modifier.fillMaxSize()){
+                CameraViewfinder(
+                    modifier = Modifier.fillMaxSize(),
+                    onCaptureActionReady = { action ->
+                        captureTrigger = action
+                    },
+                    onImageCaptured = viewModel::processFrame,
+                    onPreviewFrame = if (analyzingPreview) viewModel::analyzePreview else null,
+                    onPreviewDetections = viewModel::showPreviewDetections
+                )
+                DetectionOverlay(deteccionesDePrueba)
+            }
 
             uiState.photo?.let { photo ->
                 Image(
