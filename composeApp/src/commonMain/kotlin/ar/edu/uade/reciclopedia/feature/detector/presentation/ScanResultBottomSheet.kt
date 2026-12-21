@@ -2,8 +2,10 @@ package ar.edu.uade.reciclopedia.feature.detector.presentation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,6 +23,7 @@ import kotlin.math.roundToInt
 @Composable
 fun ScanResultBottomSheet(
     assessment: RecyclabilityAssessment,
+    photoPreview: @Composable () -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -31,10 +34,15 @@ fun ScanResultBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                photoPreview()
+            }
+
             // Cabecera con Semáforo
             val (statusColor, statusTitle) = when (assessment.overallStatus) {
                 TrafficLightStatus.GREEN -> Color(0xFF2E7D32) to "🟢 FÁCILMENTE RECICLABLE"
