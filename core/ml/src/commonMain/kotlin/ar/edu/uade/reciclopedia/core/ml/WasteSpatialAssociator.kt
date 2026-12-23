@@ -12,22 +12,28 @@ data class CompositeWasteItem(
 
 object WasteSpatialAssociator {
 
+    /** Grupos que pueden ser contenedor padre (la botella). */
+    private val PARENT_GROUPS = setOf(LocalWasteGroup.PLASTIC, LocalWasteGroup.GLASS)
+
+    /** Grupos que son componentes hijos de una botella: tapa y etiqueta. */
+    private val CHILD_GROUPS = setOf(LocalWasteGroup.BOTTLE_CAP, LocalWasteGroup.BOTTLE_LABEL)
+
     /**
-     * Asocia componentes hijos (como tapas) a un contenedor padre (botella)
-     * basándose en la métrica IoA (Intersection over Area del hijo).
+     * Asocia componentes hijos (tapas y etiquetas) a un contenedor padre
+     * (botella de plástico o vidrio) basándose en la métrica IoA
+     * (Intersection over Area del hijo). Cada hijo va al padre con el que
+     * más se superpone; si ninguno supera el umbral, queda como ítem suelto.
      */
     fun associate(
         detections: List<DetectionResult>,
         spatialIoAThreshold: Float
     ): List<CompositeWasteItem> {
         val parents = detections.filter {
-            val group = WasteClassMapper.mapRawLabelToGroup(it.label)
-            group == LocalWasteGroup.PLASTIC || group == LocalWasteGroup.GLASS
+            WasteClassMapper.mapRawLabelToGroup(it.label) in PARENT_GROUPS
         }
 
         val children = detections.filter {
-            val group = WasteClassMapper.mapRawLabelToGroup(it.label)
-            group == LocalWasteGroup.BOTTLE_CAP
+            WasteClassMapper.mapRawLabelToGroup(it.label) in CHILD_GROUPS
         }
 
         val nonRelational = detections.filter { it !in parents && it !in children }
