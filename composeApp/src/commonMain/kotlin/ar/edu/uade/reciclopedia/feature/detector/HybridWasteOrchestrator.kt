@@ -8,27 +8,58 @@ import ar.edu.uade.reciclopedia.core.model.*
 import ar.edu.uade.reciclopedia.core.settings.DetectorSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+
+internal data class ScanResult(
+    val assessment: RecyclabilityAssessment,
+    val detections: List<DetectionResult>
+)
 
 @OptIn(ExperimentalUuidApi::class)
 class HybridWasteOrchestrator(
     private val localDetector: WasteDetector,
     private val settingsRepository: DetectorSettingsRepository
 ) {
-    suspend fun processScan(imageBuffer: PlatformImageBuffer): Result<RecyclabilityAssessment> = withContext(Dispatchers.Default) {
-        runCatching {
-            val config = settingsRepository.configFlow.value
+    suspend fun detectFrame(imageBuffer: PlatformImageBuffer): Result<List<DetectionResult>> =
+        detectFrame(imageBuffer, settingsRepository.configFlow.value)
 
-            // 1. Inferencia local con TFLite
-            val rawDetections = localDetector.detect(imageBuffer).getOrThrow()
+    private suspend fun detectFrame(
+        imageBuffer: PlatformImageBuffer,
+        config: DetectorConfig
+    ): Result<List<DetectionResult>> = localDetector.detect(imageBuffer).map { detections ->
+        val candidates = detections
+            .filter { it.confidence >= config.minConfidenceThreshold && it.boundingBox.area > 0f }
+            .sortedByDescending { it.confidence }
+        val selected = mutableListOf<DetectionResult>()
+        for (candidate in candidates) {
+            if (selected.none { isDuplicateDetection(it, candidate) }) {
+                selected.add(candidate)
+            }
+        }
+        selected
+    }
 
-            // 2. Filtrar por el slider de corte configurado por el usuario en la app
-            val validDetections = rawDetections.filter { it.confidence >= config.minConfidenceThreshold }
+    private fun isDuplicateDetection(first: DetectionResult, second: DetectionResult): Boolean {
+        val firstBox = first.boundingBox
+        val secondBox = second.boundingBox
+        val width = min(firstBox.xMax, secondBox.xMax) - max(firstBox.xMin, secondBox.xMin)
+        val height = min(firstBox.yMax, secondBox.yMax) - max(firstBox.yMin, secondBox.yMin)
+        if (width <= 0f || height <= 0f) return false
+        val intersection = width * height
+        val threshold = if (first.label == second.label) 0.55f else 0.85f
+        return intersection / (firstBox.area + secondBox.area - intersection) > threshold
+    }
+
+    internal suspend fun processScan(imageBuffer: PlatformImageBuffer): Result<ScanResult> = withContext(Dispatchers.Default) {
+        val config = settingsRepository.configFlow.value
+        detectFrame(imageBuffer, config).mapCatching { validDetections ->
 
             if (validDetections.isEmpty()) {
                 // Caso sin detecciones certeras
-                return@runCatching RecyclabilityAssessment(
+                val assessment = RecyclabilityAssessment(
                     scanId = Uuid.random().toString(),
                     overallStatus = TrafficLightStatus.RED,
                     primaryMaterial = "No identificado",
@@ -46,6 +77,7 @@ class HybridWasteOrchestrator(
                     analyzedBy = InferenceSource.EDGE_TFLITE,
                     educationalNote = "No se detectaron residuos reciclables reconocibles con el umbral actual."
                 )
+                return@mapCatching ScanResult(assessment, validDetections)
             }
 
             // 3. Asociación geométrica espacial (IoA) entre tapas y botellas
@@ -71,7 +103,7 @@ class HybridWasteOrchestrator(
             }
             instructions.addAll(primaryGroup.instructions)
 
-            RecyclabilityAssessment(
+            val assessment = RecyclabilityAssessment(
                 scanId = Uuid.random().toString(),
                 overallStatus = primaryGroup.status,
                 primaryMaterial = primaryGroup.displayName,
@@ -81,6 +113,7 @@ class HybridWasteOrchestrator(
                 analyzedBy = InferenceSource.EDGE_TFLITE,
                 educationalNote = "Clasificado localmente en dispositivo mediante YOLO TFLite."
             )
+            ScanResult(assessment, listOf(bestItem.primaryItem) + bestItem.attachedComponents)
         }
     }
 }
