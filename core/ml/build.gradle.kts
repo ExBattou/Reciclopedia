@@ -36,6 +36,9 @@ kotlin {
             implementation(libs.kotlinx.coroutines.android)
         }
     }
+    sourceSets.commonTest.dependencies {
+        implementation(kotlin("test"))
+    }
 }
 
 android {

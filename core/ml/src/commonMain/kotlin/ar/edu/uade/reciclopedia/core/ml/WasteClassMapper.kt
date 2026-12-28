@@ -133,6 +133,36 @@ enum class LocalWasteGroup(
         )
     ),
 
+    BOTTLE_LABEL(
+        displayName = "Etiqueta Plástica",
+        status = TrafficLightStatus.YELLOW,
+        defaultBin = TargetBin.RECYCLABLES_GREEN,
+        baseCo2SavedGrams = 10.0,
+        instructions = listOf(
+            DisposalInstruction(
+                stepOrder = 1,
+                actionTitle = "Retirar la etiqueta",
+                instructionDetail = "Despegá o cortá la etiqueta del cuerpo de la botella para que cada material se recicle por separado.",
+                targetBin = TargetBin.RECYCLABLES_GREEN,
+                requiresManualAction = true
+            ),
+            DisposalInstruction(
+                stepOrder = 2,
+                actionTitle = "Verificar que esté limpia",
+                instructionDetail = "Si tiene restos de pegamento o comida, va al tacho negro.",
+                targetBin = TargetBin.RECYCLABLES_GREEN,
+                requiresManualAction = true
+            ),
+            DisposalInstruction(
+                stepOrder = 3,
+                actionTitle = "Arrojar a Tacho Verde",
+                instructionDetail = "Descartar la etiqueta limpia en la campana verde de reciclables de UADE.",
+                targetBin = TargetBin.RECYCLABLES_GREEN,
+                requiresManualAction = false
+            )
+        )
+    ),
+
     GENERAL_TRASH(
         displayName = "Basura / No Reciclable",
         status = TrafficLightStatus.RED,
@@ -162,6 +192,10 @@ object WasteClassMapper {
             // Tapas plásticas
             normalized in setOf("bottle cap", "plastic bottle cap", "plastic lid", "cap", "lid") ->
                 LocalWasteGroup.BOTTLE_CAP
+
+            // Etiquetas plásticas
+            normalized in setOf("bottle label", "bottle_label", "plastic label", "label", "wrapper", "sleeve") ->
+                LocalWasteGroup.BOTTLE_LABEL
 
             // Plásticos
             normalized.contains("plastic") || normalized in setOf("bottle", "bottle_body", "pet", "hdpe") ->
