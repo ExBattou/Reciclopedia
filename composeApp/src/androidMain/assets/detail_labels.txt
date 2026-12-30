@@ -1,3 +1,0 @@
-Bottle
-With_Cap
-Without_Cap
